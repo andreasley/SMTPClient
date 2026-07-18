@@ -1,8 +1,267 @@
+import Foundation
+import NIOCore
+import NIOEmbedded
 import Testing
 @testable import SMTPClient
 
-@Test func example() async throws {
-    // Write your test here and use APIs like `#expect(...)` to check expected conditions.
-    // Swift Testing Documentation
-    // https://developer.apple.com/documentation/testing
+@Suite("MIME encoding")
+struct MIMEEncodingTests {
+
+    @Test func quotedPrintableKeepsPlainASCII() {
+        #expect(MIMEEncoding.quotedPrintable("Hello, world!") == "Hello, world!")
+    }
+
+    @Test func quotedPrintableEncodesNonASCII() {
+        #expect(MIMEEncoding.quotedPrintable("Grüße") == "Gr=C3=BC=C3=9Fe")
+    }
+
+    @Test func quotedPrintableEncodesEqualsSign() {
+        #expect(MIMEEncoding.quotedPrintable("a=b") == "a=3Db")
+    }
+
+    @Test func quotedPrintableEncodesTrailingWhitespace() {
+        #expect(MIMEEncoding.quotedPrintable("Hi \nthere") == "Hi=20\r\nthere")
+    }
+
+    @Test func quotedPrintableNormalizesLineEndings() {
+        #expect(MIMEEncoding.quotedPrintable("a\r\nb\rc\nd") == "a\r\nb\r\nc\r\nd")
+    }
+
+    @Test func quotedPrintableWrapsLongLines() {
+        let line = String(repeating: "a", count: 200)
+        let encoded = MIMEEncoding.quotedPrintable(line)
+        for encodedLine in encoded.components(separatedBy: "\r\n") {
+            #expect(encodedLine.count <= 76)
+        }
+        // Removing the soft line breaks must restore the original text.
+        #expect(encoded.replacingOccurrences(of: "=\r\n", with: "") == line)
+    }
+
+    @Test func headerTextLeavesASCIIUntouched() {
+        #expect(MIMEEncoding.headerText("Plain subject") == "Plain subject")
+    }
+
+    @Test func headerTextEncodesNonASCII() {
+        let encoded = MIMEEncoding.headerText("Grüße aus Zürich")
+        #expect(encoded == "=?UTF-8?B?R3LDvMOfZSBhdXMgWsO8cmljaA==?=")
+    }
+
+    @Test func headerTextStripsLineBreaks() {
+        #expect(MIMEEncoding.headerText("evil\r\nBcc: spy@example.com") == "evil  Bcc: spy@example.com")
+    }
+
+    @Test func encodedWordsSplitLongText() {
+        let encoded = MIMEEncoding.encodedWords(String(repeating: "ü", count: 60))
+        let words = encoded.components(separatedBy: "\r\n ")
+        #expect(words.count > 1)
+        for word in words {
+            #expect(word.hasPrefix("=?UTF-8?B?"))
+            #expect(word.hasSuffix("?="))
+            #expect(word.count <= 75)
+        }
+    }
+
+    @Test func addressFormatting() {
+        #expect(MIMEEncoding.formatAddress(EmailAddress("a@b.c")) == "<a@b.c>")
+        #expect(MIMEEncoding.formatAddress(EmailAddress("a@b.c", name: "Alice")) == "Alice <a@b.c>")
+        #expect(MIMEEncoding.formatAddress(EmailAddress("a@b.c", name: "Smith, Alice")) == "\"Smith, Alice\" <a@b.c>")
+    }
+
+    @Test func rfc5322DateFormatting() {
+        #expect(MIMEEncoding.rfc5322Date(Date(timeIntervalSince1970: 0)) == "Thu, 1 Jan 1970 00:00:00 +0000")
+        #expect(MIMEEncoding.rfc5322Date(Date(timeIntervalSince1970: 1_752_845_000)) == "Fri, 18 Jul 2025 13:23:20 +0000")
+    }
+
+    @Test func dotStuffing() {
+        #expect(MIMEEncoding.dotStuffed(".hi\r\n.line\r\nok\r\n") == "..hi\r\n..line\r\nok\r\n")
+        #expect(MIMEEncoding.dotStuffed("no dots here\r\n") == "no dots here\r\n")
+    }
+}
+
+@Suite("Message rendering")
+struct MessageRendererTests {
+
+    private let sender = EmailAddress("alice@example.com", name: "Alice")
+
+    private func render(_ email: Email) -> String {
+        MessageRenderer(
+            email: email,
+            date: Date(timeIntervalSince1970: 0),
+            messageID: "<fixed@example.com>"
+        ).render()
+    }
+
+    @Test func rendersBasicHeaders() {
+        let email = Email(
+            from: sender,
+            to: ["bob@example.com"],
+            bcc: ["secret@example.com"],
+            subject: "Hello",
+            body: .plain("Hi Bob!")
+        )
+        let message = render(email)
+        #expect(message.contains("Date: Thu, 1 Jan 1970 00:00:00 +0000\r\n"))
+        #expect(message.contains("Message-ID: <fixed@example.com>\r\n"))
+        #expect(message.contains("From: Alice <alice@example.com>\r\n"))
+        #expect(message.contains("To: <bob@example.com>\r\n"))
+        #expect(message.contains("Subject: Hello\r\n"))
+        #expect(message.contains("MIME-Version: 1.0\r\n"))
+        #expect(message.contains("Hi Bob!"))
+        #expect(message.hasSuffix("\r\n"))
+        // Bcc recipients must never leak into the message.
+        #expect(!message.contains("secret@example.com"))
+    }
+
+    @Test func rendersEncodedSubject() {
+        let email = Email(from: sender, to: ["bob@example.com"], subject: "Grüße", body: .plain("hi"))
+        #expect(render(email).contains("Subject: =?UTF-8?B?R3LDvMOfZQ==?=\r\n"))
+    }
+
+    @Test func rendersAlternativeBody() {
+        let email = Email(
+            from: sender,
+            to: ["bob@example.com"],
+            subject: "Hello",
+            body: .alternative(plain: "plain body", html: "<p>html body</p>")
+        )
+        let message = render(email)
+        #expect(message.contains("multipart/alternative"))
+        #expect(message.contains("Content-Type: text/plain; charset=utf-8"))
+        #expect(message.contains("Content-Type: text/html; charset=utf-8"))
+        #expect(message.contains("plain body"))
+        #expect(message.contains("<p>html body</p>"))
+    }
+
+    @Test func rendersAttachment() {
+        let email = Email(
+            from: sender,
+            to: ["bob@example.com"],
+            subject: "Report",
+            body: .plain("See attached."),
+            attachments: [
+                Attachment(
+                    filename: "hello.txt",
+                    contentType: "text/plain",
+                    data: Data("Hello attachment".utf8)
+                )
+            ]
+        )
+        let message = render(email)
+        #expect(message.contains("multipart/mixed"))
+        #expect(message.contains("Content-Type: text/plain; name=\"hello.txt\""))
+        #expect(message.contains("Content-Disposition: attachment; filename=\"hello.txt\""))
+        #expect(message.contains("Content-Transfer-Encoding: base64"))
+        #expect(message.contains(Data("Hello attachment".utf8).base64EncodedString()))
+    }
+
+    @Test func rendersInlineAttachmentAsRelated() {
+        let email = Email(
+            from: sender,
+            to: ["bob@example.com"],
+            subject: "Logo",
+            body: .html("<img src=\"cid:logo\">"),
+            attachments: [
+                .inline(
+                    filename: "logo.png",
+                    contentType: "image/png",
+                    data: Data([0x89, 0x50, 0x4E, 0x47]),
+                    contentID: "logo"
+                )
+            ]
+        )
+        let message = render(email)
+        #expect(message.contains("multipart/related"))
+        #expect(!message.contains("multipart/mixed"))
+        #expect(message.contains("Content-ID: <logo>"))
+        #expect(message.contains("Content-Disposition: inline; filename=\"logo.png\""))
+    }
+
+    @Test func rendersAdditionalHeaders() {
+        let email = Email(
+            from: sender,
+            to: ["bob@example.com"],
+            subject: "Urgent",
+            body: .plain("hi"),
+            additionalHeaders: ["X-Priority": "1"]
+        )
+        #expect(render(email).contains("X-Priority: 1\r\n"))
+    }
+}
+
+@Suite("Response decoding")
+struct SMTPResponseDecoderTests {
+
+    @Test func decodesSingleLineResponse() throws {
+        let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
+        try channel.writeInbound(ByteBuffer(string: "220 smtp.example.com ready\r\n"))
+        let response = try channel.readInbound(as: SMTPResponse.self)
+        #expect(response == SMTPResponse(code: 220, lines: ["smtp.example.com ready"]))
+    }
+
+    @Test func decodesMultiLineResponse() throws {
+        let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
+        try channel.writeInbound(ByteBuffer(string: "250-smtp.example.com\r\n250-STARTTLS\r\n250 AUTH PLAIN LOGIN\r\n"))
+        let response = try channel.readInbound(as: SMTPResponse.self)
+        #expect(response == SMTPResponse(code: 250, lines: ["smtp.example.com", "STARTTLS", "AUTH PLAIN LOGIN"]))
+    }
+
+    @Test func decodesResponseSplitAcrossReads() throws {
+        let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
+        try channel.writeInbound(ByteBuffer(string: "250-SIZE 35882577\r\n250 8BIT"))
+        #expect(try channel.readInbound(as: SMTPResponse.self) == nil)
+        try channel.writeInbound(ByteBuffer(string: "MIME\r\n"))
+        let response = try channel.readInbound(as: SMTPResponse.self)
+        #expect(response == SMTPResponse(code: 250, lines: ["SIZE 35882577", "8BITMIME"]))
+    }
+
+    @Test func decodesResponseWithoutText() throws {
+        let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
+        try channel.writeInbound(ByteBuffer(string: "354\r\n"))
+        let response = try channel.readInbound(as: SMTPResponse.self)
+        #expect(response == SMTPResponse(code: 354, lines: [""]))
+    }
+
+    @Test func rejectsMalformedResponse() throws {
+        let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
+        #expect(throws: (any Error).self) {
+            try channel.writeInbound(ByteBuffer(string: "garbage\r\n"))
+        }
+    }
+}
+
+@Suite("Capabilities")
+struct SMTPCapabilitiesTests {
+
+    @Test func parsesEHLOResponse() {
+        let capabilities = SMTPCapabilities(ehloLines: [
+            "smtp.example.com greets you",
+            "STARTTLS",
+            "AUTH PLAIN LOGIN CRAM-MD5",
+            "SIZE 35882577",
+        ])
+        #expect(capabilities.supportsStartTLS)
+        #expect(capabilities.supports("size"))
+        #expect(!capabilities.supports("PIPELINING"))
+        #expect(capabilities.authMechanisms == ["PLAIN", "LOGIN", "CRAM-MD5"])
+        // The greeting line must not be treated as an extension.
+        #expect(!capabilities.supports("smtp.example.com"))
+    }
+
+    @Test func emptyCapabilities() {
+        let capabilities = SMTPCapabilities()
+        #expect(!capabilities.supportsStartTLS)
+        #expect(capabilities.authMechanisms.isEmpty)
+    }
+}
+
+@Suite("Configuration")
+struct SMTPConfigurationTests {
+
+    @Test func defaultPorts() {
+        #expect(SMTPConfiguration(host: "h", encryption: .plaintext).port == 25)
+        #expect(SMTPConfiguration(host: "h", encryption: .tls).port == 465)
+        #expect(SMTPConfiguration(host: "h", encryption: .startTLS).port == 587)
+        #expect(SMTPConfiguration(host: "h", encryption: .startTLSIfAvailable).port == 587)
+        #expect(SMTPConfiguration(host: "h", port: 2525).port == 2525)
+    }
 }
