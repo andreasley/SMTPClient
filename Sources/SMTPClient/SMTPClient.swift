@@ -122,7 +122,10 @@ public actor SMTPClient {
             var buffer = channel.allocator.buffer(capacity: message.utf8.count + 8)
             buffer.writeString(MIMEEncoding.dotStuffed(message))
             buffer.writeString(".\r\n")
+            log(.client, "(message content, \(message.utf8.count) bytes)")
+            log(.client, ".")
             let response = try await handler.sendAndReceive(buffer, over: channel)
+            log(response)
             guard response.code == 250 else {
                 throw SMTPError.unexpectedResponse(code: response.code, message: response.message)
             }
@@ -153,6 +156,7 @@ public actor SMTPClient {
 
     private func handshake() async throws {
         let greeting = try await handler.sendAndReceive(nil, over: channel)
+        log(greeting)
         guard greeting.code == 220 else {
             throw SMTPError.unexpectedResponse(code: greeting.code, message: greeting.message)
         }
@@ -219,11 +223,19 @@ public actor SMTPClient {
             case .plain:
                 let token = Data("\u{00}\(credentials.username)\u{00}\(credentials.password)".utf8)
                     .base64EncodedString()
-                try await command("AUTH PLAIN \(token)", expecting: 235)
+                try await command("AUTH PLAIN \(token)", logAs: "AUTH PLAIN (credentials redacted)", expecting: 235)
             case .login:
                 try await command("AUTH LOGIN", expecting: 334)
-                try await command(Data(credentials.username.utf8).base64EncodedString(), expecting: 334)
-                try await command(Data(credentials.password.utf8).base64EncodedString(), expecting: 235)
+                try await command(
+                    Data(credentials.username.utf8).base64EncodedString(),
+                    logAs: "(username redacted)",
+                    expecting: 334
+                )
+                try await command(
+                    Data(credentials.password.utf8).base64EncodedString(),
+                    logAs: "(password redacted)",
+                    expecting: 235
+                )
             case .cramMD5:
                 let challengeResponse = try await command("AUTH CRAM-MD5", expecting: 334)
                 guard let challenge = Data(base64Encoded: challengeResponse.lines.first ?? "") else {
@@ -234,6 +246,7 @@ public actor SMTPClient {
                 let hex = digest.map { MIMEEncoding.hexByte($0).lowercased() }.joined()
                 try await command(
                     Data("\(credentials.username) \(hex)".utf8).base64EncodedString(),
+                    logAs: "(credentials redacted)",
                     expecting: 235
                 )
             }
@@ -266,17 +279,35 @@ public actor SMTPClient {
     // MARK: Command plumbing
 
     @discardableResult
-    private func command(_ text: String, expecting codes: Int...) async throws -> SMTPResponse {
-        let response = try await rawCommand(text)
+    private func command(_ text: String, logAs redactedText: String? = nil, expecting codes: Int...) async throws -> SMTPResponse {
+        let response = try await rawCommand(text, logAs: redactedText)
         guard codes.contains(response.code) else {
             throw SMTPError.unexpectedResponse(code: response.code, message: response.message)
         }
         return response
     }
 
-    private func rawCommand(_ text: String) async throws -> SMTPResponse {
+    private func rawCommand(_ text: String, logAs redactedText: String? = nil) async throws -> SMTPResponse {
+        log(.client, redactedText ?? text)
         let buffer = channel.allocator.buffer(string: text + "\r\n")
-        return try await handler.sendAndReceive(buffer, over: channel)
+        let response = try await handler.sendAndReceive(buffer, over: channel)
+        log(response)
+        return response
+    }
+
+    // MARK: Logging
+
+    private nonisolated func log(_ direction: SMTPLogEntry.Direction, _ text: String) {
+        configuration.logHandler?(SMTPLogEntry(direction: direction, text: text))
+    }
+
+    /// Logs a server reply, reconstructing the wire format of multi-line replies.
+    private nonisolated func log(_ response: SMTPResponse) {
+        let lines = response.lines.isEmpty ? [""] : response.lines
+        for (index, line) in lines.enumerated() {
+            let separator = index == lines.count - 1 ? " " : "-"
+            log(.server, "\(response.code)\(separator)\(line)")
+        }
     }
 }
 

@@ -61,6 +61,12 @@ public struct SMTPConfiguration: Sendable {
     /// against servers with self-signed certificates.
     public var allowUntrustedCertificates: Bool
 
+    /// Called with every command sent and reply received, e.g. to display
+    /// a transaction log. Credentials exchanged during authentication are
+    /// redacted, and message content is summarized rather than logged in
+    /// full. May be invoked on arbitrary threads.
+    public var logHandler: (@Sendable (SMTPLogEntry) -> Void)?
+
     /// Creates a configuration.
     ///
     /// - Parameters:

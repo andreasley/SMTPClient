@@ -6,12 +6,16 @@ import PackageDescription
 let package = Package(
     name: "SMTPClient",
     platforms: [
-        .macOS(.v13),
+        .macOS(.v14),
     ],
     products: [
         .library(
             name: "SMTPClient",
             targets: ["SMTPClient"]
+        ),
+        .executable(
+            name: "SMTPTester",
+            targets: ["SMTPTester"]
         ),
     ],
     dependencies: [
@@ -30,6 +34,16 @@ let package = Package(
             ],
             swiftSettings: [
                 .enableUpcomingFeature("ApproachableConcurrency"),
+            ],
+        ),
+        .executableTarget(
+            name: "SMTPTester",
+            dependencies: [
+                "SMTPClient",
+            ],
+            swiftSettings: [
+                .enableUpcomingFeature("ApproachableConcurrency"),
+                .defaultIsolation(MainActor.self),
             ],
         ),
         .testTarget(
