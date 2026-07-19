@@ -4,10 +4,11 @@ import SwiftUI
 /// passwords are stored in the macOS Keychain, never in the settings file.
 struct SettingsView: View {
 
-    @EnvironmentObject private var store: DataStore
+    @Environment(DataStore.self) private var store
     @State private var selectedServerID: UUID?
 
     var body: some View {
+        @Bindable var store = store
         HStack(spacing: 0) {
             serverList
                 .frame(width: 200)

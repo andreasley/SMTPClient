@@ -2,10 +2,11 @@ import SwiftUI
 
 struct ContentView: View {
 
-    @EnvironmentObject private var store: DataStore
+    @Environment(DataStore.self) private var store
     @State private var selectedMessageID: UUID?
 
     var body: some View {
+        @Bindable var store = store
         NavigationSplitView {
             List(selection: $selectedMessageID) {
                 ForEach(store.messages) { message in

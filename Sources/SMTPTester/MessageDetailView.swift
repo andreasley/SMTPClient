@@ -6,7 +6,7 @@ import SwiftUI
 struct MessageDetailView: View {
 
     @Binding var message: Message
-    @EnvironmentObject private var store: DataStore
+    @Environment(DataStore.self) private var store
 
     var body: some View {
         VSplitView {

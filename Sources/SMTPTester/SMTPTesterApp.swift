@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct SMTPTesterApp: App {
 
-    @StateObject private var store = DataStore()
+    @State private var store = DataStore()
 
     init() {
         // The app runs as a bare SwiftPM executable without an app bundle,
@@ -17,13 +17,13 @@ struct SMTPTesterApp: App {
     var body: some Scene {
         WindowGroup("SMTP Tester") {
             ContentView()
-                .environmentObject(store)
+                .environment(store)
                 .frame(minWidth: 800, minHeight: 500)
         }
 
         Settings {
             SettingsView()
-                .environmentObject(store)
+                .environment(store)
         }
     }
 }

@@ -1,15 +1,17 @@
 import Foundation
+import Observation
 import SMTPClient
 
 /// Holds the configured servers and composed messages, persists them as JSON
 /// in Application Support, and performs the actual sending.
-final class DataStore: ObservableObject {
+@Observable
+final class DataStore {
 
-    @Published var servers: [SMTPServer] = [] {
+    var servers: [SMTPServer] = [] {
         didSet { save(servers, to: serversURL) }
     }
 
-    @Published var messages: [Message] = [] {
+    var messages: [Message] = [] {
         didSet { save(messages, to: messagesURL) }
     }
 
