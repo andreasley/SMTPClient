@@ -170,18 +170,19 @@ struct TransactionLogView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 1) {
-                            ForEach(log) { line in
-                                logRow(line)
-                                    .id(line.id)
-                            }
+                        VStack(alignment: .leading, spacing: 0) {
+                            logText
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Color.clear
+                                .frame(height: 1)
+                                .id("bottom")
                         }
                         .padding(8)
                     }
                     .onChange(of: log.count) { _, _ in
-                        if let last = log.last {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        }
+                        proxy.scrollTo("bottom", anchor: .bottom)
                     }
                 }
             }
@@ -189,14 +190,15 @@ struct TransactionLogView: View {
         .background(Color(nsColor: .textBackgroundColor))
     }
 
-    private func logRow(_ line: TransactionLogLine) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Text(line.isFromClient ? "→" : "←")
-                .foregroundStyle(line.isFromClient ? .blue : .green)
-            Text(line.text)
-                .textSelection(.enabled)
-                .foregroundStyle(line.isFromClient ? .primary : .secondary)
+    private var logText: Text {
+        log.indices.reduce(Text("")) { result, index in
+            let line = log[index]
+            let arrow = Text(line.isFromClient ? "→" : "←")
+                .foregroundColor(line.isFromClient ? .blue : .green)
+            let content = Text(" " + line.text)
+                .foregroundColor(line.isFromClient ? Color.primary : Color.secondary)
+            let row = arrow + content
+            return index == 0 ? row : result + Text("\n") + row
         }
-        .font(.system(.caption, design: .monospaced))
     }
 }
