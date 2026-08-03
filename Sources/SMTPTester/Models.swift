@@ -102,8 +102,8 @@ nonisolated enum AddressParser {
             let name = trimmed[..<open].trimmingCharacters(in: .whitespaces)
             let bare = trimmed[trimmed.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
             guard !bare.isEmpty else { return nil }
-            return EmailAddress(bare, name: name.isEmpty ? nil : name)
+            return try? EmailAddress(bare, name: name.isEmpty ? nil : name)
         }
-        return EmailAddress(trimmed)
+        return try? EmailAddress(trimmed)
     }
 }

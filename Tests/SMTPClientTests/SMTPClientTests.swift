@@ -4,6 +4,56 @@ import NIOEmbedded
 import Testing
 @testable import SMTPClient
 
+@Suite("Email address validation")
+struct EmailAddressTests {
+
+    @Test(arguments: [
+        "alice@example.com",
+        "alice.adams@sub.example.com",
+        "user+tag@example.com",
+        "o'brien@example.com",
+        "a@b.c",
+        "postmaster@[192.0.2.1]",
+        "postmaster@[IPv6:2001:db8::1]",
+    ])
+    func acceptsValidAddresses(_ address: String) throws {
+        #expect(try EmailAddress(address).address == address)
+    }
+
+    @Test(arguments: [
+        "",
+        "alice",
+        "@example.com",
+        "alice@",
+        "alice bob@example.com",
+        ".alice@example.com",
+        "alice.@example.com",
+        "ali..ce@example.com",
+        "alice@example..com",
+        "alice@-example.com",
+        "alice@exam ple.com",
+        "alice@example.com>\r\nRCPT TO:<spy@example.com",
+        "alice@[192.0.2.1",
+        String(repeating: "a", count: 65) + "@example.com",
+        "alice@" + String(repeating: "a", count: 64) + ".com",
+    ])
+    func rejectsInvalidAddresses(_ address: String) {
+        #expect(throws: SMTPError.self) {
+            try EmailAddress(address)
+        }
+    }
+
+    @Test func acceptsNonASCIIDisplayName() throws {
+        #expect(try EmailAddress("alice@example.com", name: "Grüße GmbH").name == "Grüße GmbH")
+    }
+
+    @Test func rejectsControlCharactersInDisplayName() {
+        #expect(throws: SMTPError.self) {
+            try EmailAddress("alice@example.com", name: "Alice\r\nBcc: spy@example.com")
+        }
+    }
+}
+
 @Suite("MIME encoding")
 struct MIMEEncodingTests {
 
@@ -61,10 +111,10 @@ struct MIMEEncodingTests {
         }
     }
 
-    @Test func addressFormatting() {
-        #expect(MIMEEncoding.formatAddress(EmailAddress("a@b.c")) == "<a@b.c>")
-        #expect(MIMEEncoding.formatAddress(EmailAddress("a@b.c", name: "Alice")) == "Alice <a@b.c>")
-        #expect(MIMEEncoding.formatAddress(EmailAddress("a@b.c", name: "Smith, Alice")) == "\"Smith, Alice\" <a@b.c>")
+    @Test func addressFormatting() throws {
+        #expect(MIMEEncoding.formatAddress(try EmailAddress("a@b.c")) == "<a@b.c>")
+        #expect(MIMEEncoding.formatAddress(try EmailAddress("a@b.c", name: "Alice")) == "Alice <a@b.c>")
+        #expect(MIMEEncoding.formatAddress(try EmailAddress("a@b.c", name: "Smith, Alice")) == "\"Smith, Alice\" <a@b.c>")
     }
 
     @Test func rfc5322DateFormatting() {
@@ -81,7 +131,7 @@ struct MIMEEncodingTests {
 @Suite("Message rendering")
 struct MessageRendererTests {
 
-    private let sender = EmailAddress("alice@example.com", name: "Alice")
+    private let sender = try! EmailAddress("alice@example.com", name: "Alice")
 
     private func render(_ email: Email) -> String {
         MessageRenderer(

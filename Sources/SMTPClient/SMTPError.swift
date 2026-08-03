@@ -1,5 +1,13 @@
-/// Errors thrown by ``SMTPClient``.
+/// Errors thrown by ``SMTPClient`` and ``EmailAddress``.
 public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
+
+    /// The address passed to ``EmailAddress/init(_:name:)`` cannot be used
+    /// with SMTP; the reason describes the offending part.
+    case invalidAddress(String, reason: String)
+
+    /// The display name passed to ``EmailAddress/init(_:name:)`` cannot be
+    /// used in a message header.
+    case invalidDisplayName(String, reason: String)
 
     /// The connection to the server was closed unexpectedly.
     case connectionClosed
@@ -33,6 +41,10 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
+        case .invalidAddress(let address, let reason):
+            return "The email address '\(address)' is invalid: \(reason)."
+        case .invalidDisplayName(let name, let reason):
+            return "The display name '\(name)' is invalid: \(reason)."
         case .connectionClosed:
             return "The connection to the SMTP server was closed unexpectedly."
         case .timeout:

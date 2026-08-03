@@ -15,7 +15,7 @@ import NIOSSL
 ///     credentials: .init(username: "alice", password: "secret")
 /// )
 /// let email = Email(
-///     from: EmailAddress("alice@example.com", name: "Alice"),
+///     from: try EmailAddress("alice@example.com", name: "Alice"),
 ///     to: ["bob@example.com"],
 ///     subject: "Hello",
 ///     body: .plain("Hi Bob!")

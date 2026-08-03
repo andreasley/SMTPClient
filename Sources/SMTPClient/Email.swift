@@ -2,7 +2,7 @@
 ///
 /// ```swift
 /// let email = Email(
-///     from: EmailAddress("alice@example.com", name: "Alice"),
+///     from: try EmailAddress("alice@example.com", name: "Alice"),
 ///     to: ["bob@example.com"],
 ///     subject: "Monthly report",
 ///     body: .alternative(plain: "See attached.", html: "<p>See attached.</p>"),
