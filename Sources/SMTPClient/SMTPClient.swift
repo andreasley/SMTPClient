@@ -145,6 +145,10 @@ public actor SMTPClient {
             try await channel.close().get()
         } catch ChannelError.alreadyClosed {
             // Server closed first after QUIT; nothing left to do.
+        } catch NIOSSLError.uncleanShutdown {
+            // Some servers (e.g. Office 365) drop the TCP connection after
+            // QUIT without sending a TLS close_notify. The SMTP session has
+            // already ended cleanly at this point, so this is harmless.
         }
     }
 
