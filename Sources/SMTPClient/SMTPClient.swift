@@ -330,10 +330,20 @@ public actor SMTPClient {
 }
 
 extension TimeAmount {
-    fileprivate init(duration: Duration) {
+    /// The longest representable timeout (about 146 years). Well below
+    /// `Int64.max` so that adding it to the current time cannot overflow.
+    static let maximumTimeout = TimeAmount.nanoseconds(Int64.max / 2)
+
+    /// Converts a `Duration`, clamping it to `0...maximumTimeout` instead of
+    /// trapping on overflow (e.g. for a timeout meant to be "infinite").
+    init(duration: Duration) {
         let components = duration.components
-        self = .nanoseconds(
-            components.seconds * 1_000_000_000 + components.attoseconds / 1_000_000_000
-        )
+        let (whole, wholeOverflowed) = components.seconds.multipliedReportingOverflow(by: 1_000_000_000)
+        let (total, totalOverflowed) = whole.addingReportingOverflow(components.attoseconds / 1_000_000_000)
+        if wholeOverflowed || totalOverflowed {
+            self = components.seconds < 0 ? .nanoseconds(0) : Self.maximumTimeout
+        } else {
+            self = .nanoseconds(min(max(total, 0), Self.maximumTimeout.nanoseconds))
+        }
     }
 }

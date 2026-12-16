@@ -594,6 +594,15 @@ struct SMTPConfigurationTests {
         }
     }
 
+    @Test func convertsTimeoutsWithoutOverflow() {
+        #expect(TimeAmount(duration: .seconds(30)) == .seconds(30))
+        #expect(TimeAmount(duration: .milliseconds(1500)) == .milliseconds(1500))
+        #expect(TimeAmount(duration: .seconds(Int64.max)) == TimeAmount.maximumTimeout)
+        #expect(TimeAmount(duration: .seconds(Int64.max / 1_000_000_000)) == TimeAmount.maximumTimeout)
+        #expect(TimeAmount(duration: .seconds(-5)) == .nanoseconds(0))
+        #expect(TimeAmount(duration: .seconds(Int64.min)) == .nanoseconds(0))
+    }
+
     @Test func requiresModernTLSAndCertificateVerification() {
         let tls = SMTPConfiguration(host: "h").makeTLSConfiguration()
         #expect(tls.minimumTLSVersion == .tlsv12)
