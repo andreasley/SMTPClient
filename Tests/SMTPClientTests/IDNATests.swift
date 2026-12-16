@@ -97,13 +97,20 @@ struct IDNATests {
         #expect(MIMEEncoding.formatAddress(address).hasSuffix("<tom.mueller@xn--schnenberger-6ib.ch>"))
     }
 
+    /// Creates an address through the throwing initializer. Writing
+    /// `EmailAddress("...")` with a literal would pick the trapping
+    /// `init(stringLiteral:)` instead.
+    private func address(_ string: String) throws -> EmailAddress {
+        try EmailAddress(string)
+    }
+
     @Test func bothSpellingsOfADomainAreEqual() throws {
-        #expect(try EmailAddress("a@bücher.de") == EmailAddress("a@xn--bcher-kva.de"))
-        #expect(try EmailAddress("a@BÜCHER.de") == EmailAddress("a@bu\u{308}cher.de"))
+        #expect(try address("a@bücher.de") == address("a@xn--bcher-kva.de"))
+        #expect(try address("a@BÜCHER.de") == address("a@bu\u{308}cher.de"))
     }
 
     @Test func localPartCaseIsPreserved() throws {
-        #expect(try EmailAddress("Tom.Mueller@Bücher.DE").address == "Tom.Mueller@xn--bcher-kva.de")
+        #expect(try address("Tom.Mueller@Bücher.DE").address == "Tom.Mueller@xn--bcher-kva.de")
     }
 
     @Test(arguments: [

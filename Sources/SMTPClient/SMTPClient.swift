@@ -152,7 +152,7 @@ public actor SMTPClient {
         } catch {
             // Best effort to reset the session so the connection stays usable.
             if channel.isActive {
-                try? await command("RSET", expecting: 250)
+                _ = try? await command("RSET", expecting: 250)
             }
             throw error
         }
@@ -165,7 +165,7 @@ public actor SMTPClient {
         defer {
             transactionGate.release()
         }
-        try? await command("QUIT", expecting: 221)
+        _ = try? await command("QUIT", expecting: 221)
         do {
             try await channel.close().get()
         } catch ChannelError.alreadyClosed {

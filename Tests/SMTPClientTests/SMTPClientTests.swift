@@ -116,7 +116,7 @@ struct MIMEEncodingTests {
     }
 
     @Test func addressFormatting() throws {
-        #expect(MIMEEncoding.formatAddress(try EmailAddress("a@b.c")) == "<a@b.c>")
+        #expect(MIMEEncoding.formatAddress(try EmailAddress("a@b.c", name: nil)) == "<a@b.c>")
         #expect(MIMEEncoding.formatAddress(try EmailAddress("a@b.c", name: "Alice")) == "Alice <a@b.c>")
         #expect(MIMEEncoding.formatAddress(try EmailAddress("a@b.c", name: "Smith, Alice")) == "\"Smith, Alice\" <a@b.c>")
     }
