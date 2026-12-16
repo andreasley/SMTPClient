@@ -33,6 +33,9 @@ struct EmailAddressTests {
         "alice@example..com",
         "alice@-example.com",
         "alice@exam ple.com",
+        // Canonically equivalent to "K" and "`", but not ASCII.
+        "\u{212A}@example.com",
+        "a\u{1FEF}b@example.com",
         "alice@example.com>\r\nRCPT TO:<spy@example.com",
         "alice@[192.0.2.1",
         String(repeating: "a", count: 65) + "@example.com",

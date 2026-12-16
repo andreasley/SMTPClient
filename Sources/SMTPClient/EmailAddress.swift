@@ -79,7 +79,10 @@ public struct EmailAddress: Sendable, Hashable, ExpressibleByStringLiteral, Cust
         guard !local.hasPrefix("."), !local.hasSuffix("."), !local.contains("..") else {
             throw fail("the local part has a leading, trailing or doubled dot")
         }
-        guard local.allSatisfy({ $0 == "." || atext.contains($0) }) else {
+        // The explicit ASCII check matters: Swift compares characters by
+        // canonical equivalence, so e.g. the Kelvin sign (U+212A) equals "K"
+        // and would otherwise pass as `atext`.
+        guard local.allSatisfy({ $0.isASCII && ($0 == "." || atext.contains($0)) }) else {
             throw fail("the local part contains an unsupported character")
         }
 
