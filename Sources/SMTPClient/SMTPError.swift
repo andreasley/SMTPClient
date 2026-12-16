@@ -9,6 +9,13 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
     /// used in a message header.
     case invalidDisplayName(String, reason: String)
 
+    /// An attachment's content type or content ID contains characters that
+    /// cannot appear in a message header (e.g. line breaks).
+    case invalidAttachment(filename: String, reason: String)
+
+    /// A name in ``Email/additionalHeaders`` is not a valid header field name.
+    case invalidHeaderName(String, reason: String)
+
     /// The connection to the server was closed unexpectedly.
     case connectionClosed
 
@@ -45,6 +52,10 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
             return "The email address '\(address)' is invalid: \(reason)."
         case .invalidDisplayName(let name, let reason):
             return "The display name '\(name)' is invalid: \(reason)."
+        case .invalidAttachment(let filename, let reason):
+            return "The attachment '\(filename)' is invalid: \(reason)."
+        case .invalidHeaderName(let name, let reason):
+            return "The header name '\(name)' is invalid: \(reason)."
         case .connectionClosed:
             return "The connection to the SMTP server was closed unexpectedly."
         case .timeout:

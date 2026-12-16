@@ -38,6 +38,9 @@ public struct Email: Sendable {
 
     /// Extra headers to add to the message, e.g. `["X-Priority": "1"]`.
     /// Values must be ASCII; use them for machine-readable headers only.
+    /// Names must be valid header field names (printable ASCII without
+    /// spaces or colons), otherwise sending throws
+    /// ``SMTPError/invalidHeaderName(_:reason:)``.
     public var additionalHeaders: [String: String]
 
     public init(

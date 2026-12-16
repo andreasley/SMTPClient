@@ -23,7 +23,13 @@ struct MessageRenderer {
     var date: Date = Date()
     var messageID: String?
 
-    func render() -> String {
+    /// Renders the message.
+    ///
+    /// - Throws: ``SMTPError/invalidAttachment(filename:reason:)`` or
+    ///   ``SMTPError/invalidHeaderName(_:reason:)`` if a value that is placed
+    ///   verbatim into a header could break out of it (header injection).
+    func render() throws -> String {
+        try validate()
         var headers: [(String, String)] = []
         headers.append(("Date", MIMEEncoding.rfc5322Date(date)))
         headers.append(("Message-ID", messageID ?? Self.generateMessageID(for: email.from)))
@@ -42,7 +48,7 @@ struct MessageRenderer {
             headers.append(("Subject", MIMEEncoding.headerText(email.subject)))
         }
         for (name, value) in email.additionalHeaders.sorted(by: { $0.key < $1.key }) {
-            headers.append((MIMEEncoding.headerText(name), MIMEEncoding.headerText(value)))
+            headers.append((name, MIMEEncoding.headerText(value)))
         }
         headers.append(("MIME-Version", "1.0"))
 
@@ -61,6 +67,49 @@ struct MessageRenderer {
     static func generateMessageID(for from: EmailAddress) -> String {
         let domain = from.address.split(separator: "@").last.map(String.init) ?? "localhost"
         return "<\(UUID().uuidString)@\(domain)>"
+    }
+
+    // MARK: Validation
+
+    /// Rejects values that are interpolated verbatim into headers and could
+    /// otherwise inject headers, body content or (via bare line feeds) SMTP
+    /// commands. Done here rather than in the initializers because the
+    /// affected properties are mutable.
+    private func validate() throws {
+        for name in email.additionalHeaders.keys {
+            guard !name.isEmpty else {
+                throw SMTPError.invalidHeaderName(name, reason: "it is empty")
+            }
+            // RFC 5322 field name: printable ASCII except space and colon.
+            guard name.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value < 0x7F && $0 != ":" }) else {
+                throw SMTPError.invalidHeaderName(
+                    name,
+                    reason: "it may only contain printable ASCII characters other than space and ':'"
+                )
+            }
+        }
+        for attachment in email.attachments {
+            func fail(_ reason: String) -> SMTPError {
+                SMTPError.invalidAttachment(filename: attachment.filename, reason: reason)
+            }
+            let contentType = attachment.contentType
+            guard !contentType.isEmpty else {
+                throw fail("the content type is empty")
+            }
+            guard contentType.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value < 0x7F }) else {
+                throw fail("the content type may only contain printable ASCII characters")
+            }
+            if let contentID = attachment.contentID {
+                guard !contentID.isEmpty else {
+                    throw fail("the content ID is empty")
+                }
+                guard contentID.unicodeScalars.allSatisfy({
+                    $0.value > 0x20 && $0.value < 0x7F && $0 != "<" && $0 != ">"
+                }) else {
+                    throw fail("the content ID may only contain printable ASCII characters other than space, '<' and '>'")
+                }
+            }
+        }
     }
 
     // MARK: Part construction

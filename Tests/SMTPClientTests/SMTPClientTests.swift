@@ -133,15 +133,15 @@ struct MessageRendererTests {
 
     private let sender = try! EmailAddress("alice@example.com", name: "Alice")
 
-    private func render(_ email: Email) -> String {
-        MessageRenderer(
+    private func render(_ email: Email) throws -> String {
+        try MessageRenderer(
             email: email,
             date: Date(timeIntervalSince1970: 0),
             messageID: "<fixed@example.com>"
         ).render()
     }
 
-    @Test func rendersBasicHeaders() {
+    @Test func rendersBasicHeaders() throws {
         let email = Email(
             from: sender,
             to: ["bob@example.com"],
@@ -149,7 +149,7 @@ struct MessageRendererTests {
             subject: "Hello",
             body: .plain("Hi Bob!")
         )
-        let message = render(email)
+        let message = try render(email)
         #expect(message.contains("Date: Thu, 1 Jan 1970 00:00:00 +0000\r\n"))
         #expect(message.contains("Message-ID: <fixed@example.com>\r\n"))
         #expect(message.contains("From: Alice <alice@example.com>\r\n"))
@@ -162,19 +162,19 @@ struct MessageRendererTests {
         #expect(!message.contains("secret@example.com"))
     }
 
-    @Test func rendersEncodedSubject() {
+    @Test func rendersEncodedSubject() throws {
         let email = Email(from: sender, to: ["bob@example.com"], subject: "Grüße", body: .plain("hi"))
-        #expect(render(email).contains("Subject: =?UTF-8?B?R3LDvMOfZQ==?=\r\n"))
+        #expect(try render(email).contains("Subject: =?UTF-8?B?R3LDvMOfZQ==?=\r\n"))
     }
 
-    @Test func rendersAlternativeBody() {
+    @Test func rendersAlternativeBody() throws {
         let email = Email(
             from: sender,
             to: ["bob@example.com"],
             subject: "Hello",
             body: .alternative(plain: "plain body", html: "<p>html body</p>")
         )
-        let message = render(email)
+        let message = try render(email)
         #expect(message.contains("multipart/alternative"))
         #expect(message.contains("Content-Type: text/plain; charset=utf-8"))
         #expect(message.contains("Content-Type: text/html; charset=utf-8"))
@@ -182,7 +182,7 @@ struct MessageRendererTests {
         #expect(message.contains("<p>html body</p>"))
     }
 
-    @Test func rendersAttachment() {
+    @Test func rendersAttachment() throws {
         let email = Email(
             from: sender,
             to: ["bob@example.com"],
@@ -196,7 +196,7 @@ struct MessageRendererTests {
                 )
             ]
         )
-        let message = render(email)
+        let message = try render(email)
         #expect(message.contains("multipart/mixed"))
         #expect(message.contains("Content-Type: text/plain; name=\"hello.txt\""))
         #expect(message.contains("Content-Disposition: attachment; filename=\"hello.txt\""))
@@ -204,7 +204,7 @@ struct MessageRendererTests {
         #expect(message.contains(Data("Hello attachment".utf8).base64EncodedString()))
     }
 
-    @Test func rendersInlineAttachmentAsRelated() {
+    @Test func rendersInlineAttachmentAsRelated() throws {
         let email = Email(
             from: sender,
             to: ["bob@example.com"],
@@ -219,14 +219,14 @@ struct MessageRendererTests {
                 )
             ]
         )
-        let message = render(email)
+        let message = try render(email)
         #expect(message.contains("multipart/related"))
         #expect(!message.contains("multipart/mixed"))
         #expect(message.contains("Content-ID: <logo>"))
         #expect(message.contains("Content-Disposition: inline; filename=\"logo.png\""))
     }
 
-    @Test func rendersAdditionalHeaders() {
+    @Test func rendersAdditionalHeaders() throws {
         let email = Email(
             from: sender,
             to: ["bob@example.com"],
@@ -234,7 +234,86 @@ struct MessageRendererTests {
             body: .plain("hi"),
             additionalHeaders: ["X-Priority": "1"]
         )
-        #expect(render(email).contains("X-Priority: 1\r\n"))
+        #expect(try render(email).contains("X-Priority: 1\r\n"))
+    }
+
+    @Test(arguments: [
+        "text/plain\r\nX-Injected: 1",
+        "text/plain\n.\nMAIL FROM:<mallory@example.com>",
+        "text/plain\rX-Injected: 1",
+        "text/pläin",
+        "",
+    ])
+    func rejectsInvalidAttachmentContentType(contentType: String) {
+        let email = Email(
+            from: sender,
+            to: ["bob@example.com"],
+            subject: "Report",
+            body: .plain("See attached."),
+            attachments: [
+                Attachment(filename: "hello.txt", contentType: contentType, data: Data("x".utf8))
+            ]
+        )
+        #expect {
+            try render(email)
+        } throws: { error in
+            guard case SMTPError.invalidAttachment(filename: "hello.txt", reason: _) = error else {
+                return false
+            }
+            return true
+        }
+    }
+
+    @Test(arguments: [
+        "logo>\r\nX-Injected: 1",
+        "logo\n.\n",
+        "lo go",
+        "<logo>",
+        "",
+    ])
+    func rejectsInvalidAttachmentContentID(contentID: String) {
+        let email = Email(
+            from: sender,
+            to: ["bob@example.com"],
+            subject: "Logo",
+            body: .html("<img src=\"cid:logo\">"),
+            attachments: [
+                .inline(filename: "logo.png", contentType: "image/png", data: Data([0x89]), contentID: contentID)
+            ]
+        )
+        #expect {
+            try render(email)
+        } throws: { error in
+            guard case SMTPError.invalidAttachment(filename: "logo.png", reason: _) = error else {
+                return false
+            }
+            return true
+        }
+    }
+
+    @Test(arguments: [
+        "Bcc: mallory@example.com",
+        "X-Test\r\nBcc",
+        "X Test",
+        "X-Tést",
+        "",
+    ])
+    func rejectsInvalidAdditionalHeaderName(name: String) {
+        let email = Email(
+            from: sender,
+            to: ["bob@example.com"],
+            subject: "Hello",
+            body: .plain("hi"),
+            additionalHeaders: [name: "value"]
+        )
+        #expect {
+            try render(email)
+        } throws: { error in
+            guard case SMTPError.invalidHeaderName(name, reason: _) = error else {
+                return false
+            }
+            return true
+        }
     }
 }
 

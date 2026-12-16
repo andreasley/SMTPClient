@@ -102,11 +102,19 @@ public actor SMTPClient {
     ///
     /// The envelope recipients are taken from `to`, `cc` and `bcc`; the
     /// rendered message never contains a `Bcc` header.
+    ///
+    /// - Throws: ``SMTPError/invalidAttachment(filename:reason:)`` or
+    ///   ``SMTPError/invalidHeaderName(_:reason:)`` before anything is sent
+    ///   if an attachment's content type or content ID, or an additional
+    ///   header name, contains characters that are not allowed in a header.
     public func send(_ email: Email) async throws {
         let recipients = email.allRecipients
         guard !recipients.isEmpty else {
             throw SMTPError.missingRecipients
         }
+        // Render (and thereby validate) before talking to the server, so an
+        // invalid email fails without starting a mail transaction.
+        let message = try MessageRenderer(email: email).render()
         do {
             try await command("MAIL FROM:<\(email.from.address)>", expecting: 250)
             for recipient in recipients {
@@ -118,7 +126,6 @@ public actor SMTPClient {
             }
             try await command("DATA", expecting: 354)
 
-            let message = MessageRenderer(email: email).render()
             var buffer = channel.allocator.buffer(capacity: message.utf8.count + 8)
             buffer.writeString(MIMEEncoding.dotStuffed(message))
             buffer.writeString(".\r\n")
