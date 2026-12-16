@@ -108,6 +108,21 @@ struct SMTPClientIntegrationTests {
         }
     }
 
+    @Test func sendsInternationalisedDomainInASCIIForm() async throws {
+        try await withServer([greeting, ehlo()] + transaction()) { server in
+            var email = try makeEmail()
+            email.to = [try EmailAddress("tom.mueller@schönenberger.ch", name: "Tom Müller")]
+            try await SMTPClient.send(email, configuration: configuration(for: server))
+
+            let lines = server.receivedLines
+            #expect(lines.contains("RCPT TO:<tom.mueller@xn--schnenberger-6ib.ch>"))
+            #expect(lines.contains { $0.hasPrefix("To: ") && $0.hasSuffix("<tom.mueller@xn--schnenberger-6ib.ch>") })
+            // Nothing but ASCII may go on the wire without SMTPUTF8.
+            #expect(lines.allSatisfy { $0.utf8.allSatisfy { $0 < 0x80 } })
+            #expect(server.unexpectedLines.isEmpty)
+        }
+    }
+
     @Test func sendsEmailOverImplicitTLS() async throws {
         try await withServer([greeting, ehlo()] + transaction(), implicitTLS: true) { server in
             try await SMTPClient.send(try makeEmail(), configuration: configuration(for: server, encryption: .tls))

@@ -13,7 +13,12 @@
 /// ```
 public struct EmailAddress: Sendable, Hashable, ExpressibleByStringLiteral, CustomStringConvertible {
 
-    /// The bare address, e.g. `alice@example.com`.
+    /// The bare address, e.g. `alice@example.com`, in the ASCII form used in
+    /// the SMTP envelope and in message headers.
+    ///
+    /// An internationalised domain is stored in its encoded form: creating
+    /// an address with `tom@bücher.de` yields `tom@xn--bcher-kva.de`. Both
+    /// spellings therefore compare equal.
     public let address: String
 
     /// An optional display name, e.g. `Alice Adams`. Non-ASCII names are
@@ -28,15 +33,21 @@ public struct EmailAddress: Sendable, Hashable, ExpressibleByStringLiteral, Cust
     /// literal such as `[192.0.2.1]`. The display name may contain any
     /// characters except control characters.
     ///
+    /// The domain may be internationalised (e.g. `bücher.de`); it is
+    /// converted to its ASCII form (`xn--bcher-kva.de`), which every mail
+    /// server understands. Its labels may contain letters, combining marks,
+    /// digits and hyphens. The local part must be ASCII: non-ASCII local
+    /// parts would need the SMTPUTF8 extension, which is not supported.
+    ///
     /// - Throws: ``SMTPError/invalidAddress(_:reason:)`` if the address is
     ///   malformed, ``SMTPError/invalidDisplayName(_:reason:)`` if the name
     ///   contains characters that cannot appear in a header.
     public init(_ address: String, name: String? = nil) throws {
-        try Self.validate(address: address)
+        let normalizedAddress = try Self.normalized(address: address)
         if let name {
             try Self.validate(displayName: name)
         }
-        self.address = address
+        self.address = normalizedAddress
         self.name = name
     }
 
@@ -60,7 +71,8 @@ public struct EmailAddress: Sendable, Hashable, ExpressibleByStringLiteral, Cust
     /// Characters allowed in a dot-atom local part (`atext`, RFC 5321).
     private static let atext = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-/=?^_`{|}~")
 
-    private static func validate(address: String) throws {
+    /// Validates an address and returns it in its ASCII (wire) form.
+    private static func normalized(address: String) throws -> String {
         func fail(_ reason: String) -> SMTPError {
             SMTPError.invalidAddress(address, reason: reason)
         }
@@ -68,7 +80,14 @@ public struct EmailAddress: Sendable, Hashable, ExpressibleByStringLiteral, Cust
             throw fail("it does not contain '@'")
         }
         let local = address[..<at]
-        let domain = address[address.index(after: at)...]
+        // An internationalised domain is converted to ASCII first, so the
+        // checks below always see what will go on the wire.
+        let domain: String
+        do {
+            domain = try IDNA.asciiDomain(String(address[address.index(after: at)...]))
+        } catch {
+            throw fail(error.reason)
+        }
 
         guard !local.isEmpty else {
             throw fail("the local part is empty")
@@ -117,6 +136,7 @@ public struct EmailAddress: Sendable, Hashable, ExpressibleByStringLiteral, Cust
                 }
             }
         }
+        return "\(local)@\(domain)"
     }
 
     private static func validate(displayName name: String) throws {

@@ -159,7 +159,7 @@ The package includes **SMTPTester**, a small SwiftUI app for trying out the libr
 
 - **Sending only** — this is an SMTP submission client; it cannot receive or fetch mail (no IMAP/POP3).
 - **No OAuth support** — only password-based mechanisms (`PLAIN`, `LOGIN`, `CRAM-MD5`); servers that require `XOAUTH2` (e.g. Gmail without app passwords) are not supported.
-- **No internationalized addresses** — addresses must be ASCII (no `SMTPUTF8`), and quoted local parts like `"john doe"@example.com` are not supported. Display names, subjects, and bodies may contain any Unicode text.
+- **No internationalized local parts** — the part before the `@` must be ASCII (no `SMTPUTF8`); internationalized domains are supported. Quoted local parts like `"john doe"@example.com` are not supported. Display names, subjects, and bodies may contain any Unicode text.
 - **Messages are built in memory** — attachments are base64-encoded into a single string before sending, so very large attachments increase memory usage; there is no streaming.
 - **No delivery management** — no connection pooling, automatic retries, rate limiting, or queueing; higher-level delivery logic is left to the caller.
 - **No message signing or encryption** — DKIM, S/MIME, and PGP are out of scope.
