@@ -38,6 +38,8 @@ public actor SMTPClient {
     private let channel: Channel
     private let handler: SMTPChannelHandler
     private var capabilities = SMTPCapabilities()
+    /// Keeps concurrent `send`/`close` calls from interleaving their commands.
+    private let transactionGate = SerialGate()
     /// Whether the connection is protected by TLS (implicitly or via STARTTLS).
     private var isEncrypted: Bool
 
@@ -105,7 +107,8 @@ public actor SMTPClient {
     /// Sends an email over the open connection.
     ///
     /// The envelope recipients are taken from `to`, `cc` and `bcc`; the
-    /// rendered message never contains a `Bcc` header.
+    /// rendered message never contains a `Bcc` header. Concurrent calls on
+    /// the same client are safe; the emails are sent one after another.
     ///
     /// - Throws: ``SMTPError/invalidAttachment(filename:reason:)`` or
     ///   ``SMTPError/invalidHeaderName(_:reason:)`` before anything is sent
@@ -119,6 +122,12 @@ public actor SMTPClient {
         // Render (and thereby validate) before talking to the server, so an
         // invalid email fails without starting a mail transaction.
         let message = try MessageRenderer(email: email).render()
+        // One mail transaction at a time: without this, concurrent calls
+        // would mix their MAIL/RCPT/DATA commands.
+        await transactionGate.acquire()
+        defer {
+            transactionGate.release()
+        }
         do {
             try await command("MAIL FROM:<\(email.from.address)>", expecting: 250)
             for recipient in recipients {
@@ -151,6 +160,11 @@ public actor SMTPClient {
 
     /// Sends QUIT and closes the connection.
     public func close() async throws {
+        // Let an email that is currently being sent finish first.
+        await transactionGate.acquire()
+        defer {
+            transactionGate.release()
+        }
         try? await command("QUIT", expecting: 221)
         do {
             try await channel.close().get()

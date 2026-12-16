@@ -367,6 +367,52 @@ struct SMTPResponseDecoderTests {
     }
 }
 
+@Suite("Serial gate", .timeLimit(.minutes(1)))
+struct SerialGateTests {
+
+    private actor Probe {
+        private var active = 0
+        private(set) var maximumActive = 0
+        private(set) var entries = 0
+
+        func enter() {
+            active += 1
+            entries += 1
+            maximumActive = max(maximumActive, active)
+        }
+
+        func leave() {
+            active -= 1
+        }
+    }
+
+    @Test func grantsAccessToOneCallerAtATime() async {
+        let gate = SerialGate()
+        let probe = Probe()
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<50 {
+                group.addTask {
+                    await gate.acquire()
+                    await probe.enter()
+                    await Task.yield()
+                    await probe.leave()
+                    gate.release()
+                }
+            }
+        }
+        #expect(await probe.entries == 50)
+        #expect(await probe.maximumActive == 1)
+    }
+
+    @Test func canBeReacquiredAfterRelease() async {
+        let gate = SerialGate()
+        await gate.acquire()
+        gate.release()
+        await gate.acquire()
+        gate.release()
+    }
+}
+
 @Suite("Channel handler", .timeLimit(.minutes(1)))
 struct SMTPChannelHandlerTests {
 
