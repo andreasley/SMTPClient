@@ -37,7 +37,25 @@ final class SMTPResponseDecoder: ByteToMessageDecoder {
         try decode(context: context, buffer: &buffer)
     }
 
-    private func process(line: String) throws -> SMTPResponse? {
+    /// Replaces control characters (other than tab) with U+FFFD. Reply text
+    /// is chosen by the server and ends up in errors and log entries, where
+    /// e.g. terminal escape sequences have no business.
+    static func sanitized(_ line: String) -> String {
+        func isControl(_ scalar: Unicode.Scalar) -> Bool {
+            (scalar.value < 0x20 && scalar != "\t") || (0x7F...0x9F).contains(scalar.value)
+        }
+        guard line.unicodeScalars.contains(where: isControl) else {
+            return line
+        }
+        var scalars = String.UnicodeScalarView()
+        for scalar in line.unicodeScalars {
+            scalars.append(isControl(scalar) ? "\u{FFFD}" : scalar)
+        }
+        return String(scalars)
+    }
+
+    private func process(line rawLine: String) throws -> SMTPResponse? {
+        let line = Self.sanitized(rawLine)
         guard line.count >= 3, let code = Int(line.prefix(3)), (100...599).contains(code) else {
             throw SMTPError.malformedResponse(line)
         }

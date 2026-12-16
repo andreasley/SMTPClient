@@ -361,6 +361,20 @@ struct SMTPResponseDecoderTests {
         }
     }
 
+    @Test func replacesControlCharactersInReplyText() throws {
+        let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
+        try channel.writeInbound(ByteBuffer(string: "250 ok\u{1B}[31m\u{07}\ttab\u{9B}\u{7F}\r\n"))
+        let response = try channel.readInbound(as: SMTPResponse.self)
+        #expect(response == SMTPResponse(code: 250, lines: ["ok\u{FFFD}[31m\u{FFFD}\ttab\u{FFFD}\u{FFFD}"]))
+    }
+
+    @Test func malformedResponseErrorCarriesNoControlCharacters() throws {
+        let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
+        #expect(throws: SMTPError.malformedResponse("garbage\u{FFFD}[2J")) {
+            try channel.writeInbound(ByteBuffer(string: "garbage\u{1B}[2J\r\n"))
+        }
+    }
+
     @Test func rejectsReplyWithTooManyLines() throws {
         let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
         let lines = String(repeating: "250-x\r\n", count: SMTPResponseDecoder.maximumLineCount)
