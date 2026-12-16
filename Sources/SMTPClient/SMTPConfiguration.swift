@@ -16,6 +16,11 @@ public struct SMTPConfiguration: Sendable {
         case startTLS
         /// Like ``startTLS``, but silently continues without encryption if
         /// the server does not support STARTTLS.
+        ///
+        /// An attacker on the network can suppress the server's STARTTLS
+        /// offer, so this mode gives no protection against one. Credentials
+        /// are still only sent if the connection ended up encrypted, unless
+        /// ``SMTPConfiguration/allowPlaintextAuthentication`` is set.
         case startTLSIfAvailable
     }
 
@@ -41,6 +46,31 @@ public struct SMTPConfiguration: Sendable {
             self.password = password
             self.mechanism = mechanism
         }
+
+        /// Picks the mechanism to authenticate with, given the mechanisms
+        /// the server advertised (uppercased).
+        func selectMechanism(advertised: Set<String>, isEncrypted: Bool) throws -> Mechanism {
+            if let mechanism {
+                return mechanism
+            }
+            // Without encryption, prefer the one mechanism that does not
+            // put the password itself on the wire.
+            if !isEncrypted && advertised.contains(Mechanism.cramMD5.rawValue) {
+                return .cramMD5
+            }
+            // Some servers only advertise AUTH after STARTTLS or not at all;
+            // default to PLAIN in that case.
+            if advertised.isEmpty || advertised.contains(Mechanism.plain.rawValue) {
+                return .plain
+            }
+            if advertised.contains(Mechanism.login.rawValue) {
+                return .login
+            }
+            if advertised.contains(Mechanism.cramMD5.rawValue) {
+                return .cramMD5
+            }
+            throw SMTPError.authenticationNotSupported(advertised: advertised.sorted())
+        }
     }
 
     public var host: String
@@ -60,6 +90,14 @@ public struct SMTPConfiguration: Sendable {
     /// Disables TLS certificate validation. Only use this for testing
     /// against servers with self-signed certificates.
     public var allowUntrustedCertificates: Bool
+
+    /// Allows authenticating over an unencrypted connection, which exposes
+    /// the credentials to anyone on the network path. By default, connecting
+    /// fails with ``SMTPError/authenticationRequiresEncryption`` instead of
+    /// sending credentials without TLS (``Encryption-swift.enum/plaintext``,
+    /// or ``Encryption-swift.enum/startTLSIfAvailable`` when the server does
+    /// not offer STARTTLS). Only use this for testing against local servers.
+    public var allowPlaintextAuthentication: Bool
 
     /// Called with every command sent and reply received, e.g. to display
     /// a transaction log. Credentials exchanged during authentication are
@@ -84,7 +122,8 @@ public struct SMTPConfiguration: Sendable {
         clientHostname: String = "localhost",
         connectionTimeout: Duration = .seconds(30),
         commandTimeout: Duration = .seconds(60),
-        allowUntrustedCertificates: Bool = false
+        allowUntrustedCertificates: Bool = false,
+        allowPlaintextAuthentication: Bool = false
     ) {
         self.host = host
         self.port = port ?? Self.defaultPort(for: encryption)
@@ -94,6 +133,14 @@ public struct SMTPConfiguration: Sendable {
         self.connectionTimeout = connectionTimeout
         self.commandTimeout = commandTimeout
         self.allowUntrustedCertificates = allowUntrustedCertificates
+        self.allowPlaintextAuthentication = allowPlaintextAuthentication
+    }
+
+    /// Throws unless credentials may be sent over a connection in the given state.
+    func verifyAuthenticationAllowed(isEncrypted: Bool) throws {
+        guard isEncrypted || allowPlaintextAuthentication else {
+            throw SMTPError.authenticationRequiresEncryption
+        }
     }
 
     static func defaultPort(for encryption: Encryption) -> Int {

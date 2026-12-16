@@ -24,7 +24,7 @@ try await SMTPClient.send(email, configuration: configuration)
 
 - **Modern concurrency** — `async`/`await` API built as a Swift actor, `Sendable` throughout, compiled with Swift 6 language features.
 - **Encryption** — implicit TLS (port 465), STARTTLS (port 587), opportunistic STARTTLS, or plaintext for local testing. Sensible default ports are derived from the chosen encryption mode.
-- **Authentication** — `PLAIN`, `LOGIN` and `CRAM-MD5`, selected automatically based on what the server advertises (or forced explicitly).
+- **Authentication** — `PLAIN`, `LOGIN` and `CRAM-MD5`, selected automatically based on what the server advertises (or forced explicitly). Credentials are never sent over an unencrypted connection unless you opt in with `allowPlaintextAuthentication`.
 - **MIME rendering** — plain-text, HTML, or `multipart/alternative` bodies; file attachments; inline attachments referenced from HTML via `cid:`; quoted-printable and base64 transfer encoding; RFC 2047 encoding for non-ASCII subjects and display names.
 - **Correct Bcc handling** — `bcc` recipients are included in the SMTP envelope but never appear in the message headers.
 - **Address validation** — `EmailAddress` validates addresses and display names on creation, preventing malformed envelopes and header injection.

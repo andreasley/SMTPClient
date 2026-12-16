@@ -121,6 +121,9 @@ final class DataStore {
             )
         }
         configuration.allowUntrustedCertificates = server.allowUntrustedCertificates
+        // Sending credentials unencrypted is only acceptable when the user
+        // explicitly chose "None (plaintext)", not as a silent fallback.
+        configuration.allowPlaintextAuthentication = server.encryption == .plaintext
         configuration.logHandler = { entry in
             Task { @MainActor in
                 self.appendLogLine(TransactionLogLine(entry: entry), to: messageID)

@@ -521,4 +521,35 @@ struct SMTPConfigurationTests {
         #expect(SMTPConfiguration(host: "h", encryption: .startTLSIfAvailable).port == 587)
         #expect(SMTPConfiguration(host: "h", port: 2525).port == 2525)
     }
+
+    @Test func refusesAuthenticationWithoutEncryptionByDefault() throws {
+        let configuration = SMTPConfiguration(host: "h", encryption: .startTLSIfAvailable)
+        try configuration.verifyAuthenticationAllowed(isEncrypted: true)
+        #expect(throws: SMTPError.authenticationRequiresEncryption) {
+            try configuration.verifyAuthenticationAllowed(isEncrypted: false)
+        }
+    }
+
+    @Test func allowsPlaintextAuthenticationWhenOptedIn() throws {
+        let configuration = SMTPConfiguration(host: "h", encryption: .plaintext, allowPlaintextAuthentication: true)
+        try configuration.verifyAuthenticationAllowed(isEncrypted: false)
+    }
+
+    @Test func selectsAuthenticationMechanism() throws {
+        let credentials = SMTPConfiguration.Credentials(username: "u", password: "p")
+        let all: Set<String> = ["PLAIN", "LOGIN", "CRAM-MD5"]
+        #expect(try credentials.selectMechanism(advertised: all, isEncrypted: true) == .plain)
+        #expect(try credentials.selectMechanism(advertised: ["LOGIN", "CRAM-MD5"], isEncrypted: true) == .login)
+        #expect(try credentials.selectMechanism(advertised: ["CRAM-MD5"], isEncrypted: true) == .cramMD5)
+        #expect(try credentials.selectMechanism(advertised: [], isEncrypted: true) == .plain)
+        // Without encryption, the password itself should stay off the wire if possible.
+        #expect(try credentials.selectMechanism(advertised: all, isEncrypted: false) == .cramMD5)
+        #expect(try credentials.selectMechanism(advertised: ["PLAIN", "LOGIN"], isEncrypted: false) == .plain)
+        #expect(throws: SMTPError.authenticationNotSupported(advertised: ["XOAUTH2"])) {
+            try credentials.selectMechanism(advertised: ["XOAUTH2"], isEncrypted: true)
+        }
+
+        let forced = SMTPConfiguration.Credentials(username: "u", password: "p", mechanism: .login)
+        #expect(try forced.selectMechanism(advertised: all, isEncrypted: false) == .login)
+    }
 }

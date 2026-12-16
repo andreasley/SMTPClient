@@ -38,6 +38,8 @@ public actor SMTPClient {
     private let channel: Channel
     private let handler: SMTPChannelHandler
     private var capabilities = SMTPCapabilities()
+    /// Whether the connection is protected by TLS (implicitly or via STARTTLS).
+    private var isEncrypted: Bool
 
     /// Whether the underlying connection is still open.
     public nonisolated var isConnected: Bool {
@@ -90,6 +92,7 @@ public actor SMTPClient {
         self.configuration = configuration
         self.channel = channel
         self.handler = handler
+        self.isEncrypted = configuration.encryption == .tls
     }
 
     deinit {
@@ -187,6 +190,7 @@ public actor SMTPClient {
         }
 
         if let credentials = configuration.credentials {
+            try configuration.verifyAuthenticationAllowed(isEncrypted: isEncrypted)
             try await authenticate(credentials)
         }
     }
@@ -217,6 +221,7 @@ public actor SMTPClient {
             let sslHandler = try Self.makeSSLHandler(context: sslContext, hostname: host)
             try channel.pipeline.syncOperations.addHandler(sslHandler, position: .first)
         }.get()
+        isEncrypted = true
         capabilities = SMTPCapabilities()
     }
 
@@ -233,7 +238,10 @@ public actor SMTPClient {
     // MARK: Authentication
 
     private func authenticate(_ credentials: SMTPConfiguration.Credentials) async throws {
-        let mechanism = try selectMechanism(for: credentials)
+        let mechanism = try credentials.selectMechanism(
+            advertised: capabilities.authMechanisms,
+            isEncrypted: isEncrypted
+        )
         do {
             switch mechanism {
             case .plain:
@@ -269,27 +277,6 @@ public actor SMTPClient {
         } catch SMTPError.unexpectedResponse(let code, let message) {
             throw SMTPError.authenticationFailed(code: code, message: message)
         }
-    }
-
-    private func selectMechanism(
-        for credentials: SMTPConfiguration.Credentials
-    ) throws -> SMTPConfiguration.Credentials.Mechanism {
-        if let forced = credentials.mechanism {
-            return forced
-        }
-        let advertised = capabilities.authMechanisms
-        // Some servers only advertise AUTH after STARTTLS or not at all;
-        // default to PLAIN in that case.
-        if advertised.isEmpty || advertised.contains("PLAIN") {
-            return .plain
-        }
-        if advertised.contains("LOGIN") {
-            return .login
-        }
-        if advertised.contains("CRAM-MD5") {
-            return .cramMD5
-        }
-        throw SMTPError.authenticationNotSupported(advertised: advertised.sorted())
     }
 
     // MARK: Command plumbing

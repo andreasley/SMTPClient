@@ -40,6 +40,10 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
     /// but the server does not advertise the STARTTLS extension.
     case startTLSNotSupported
 
+    /// Credentials were configured but the connection is not encrypted, and
+    /// ``SMTPConfiguration/allowPlaintextAuthentication`` is not set.
+    case authenticationRequiresEncryption
+
     /// None of the authentication mechanisms advertised by the server are
     /// supported by this client.
     case authenticationNotSupported(advertised: [String])
@@ -75,6 +79,8 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
             return "The SMTP server replied with an unexpected response (\(code)): \(message)"
         case .startTLSNotSupported:
             return "The SMTP server does not support STARTTLS."
+        case .authenticationRequiresEncryption:
+            return "The connection is not encrypted, so the credentials were not sent."
         case .authenticationNotSupported(let advertised):
             return "None of the server's authentication mechanisms are supported: \(advertised.joined(separator: ", "))"
         case .authenticationFailed(let code, let message):
