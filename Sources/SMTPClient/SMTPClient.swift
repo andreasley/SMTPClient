@@ -59,7 +59,7 @@ public actor SMTPClient {
                         let sslHandler = try makeSSLHandler(context: sslContext, hostname: configuration.host)
                         try channel.pipeline.syncOperations.addHandler(sslHandler)
                     }
-                    try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(SMTPResponseDecoder()))
+                    try channel.pipeline.syncOperations.addHandler(handler.makeDecoderHandler())
                     try channel.pipeline.syncOperations.addHandler(handler)
                 }
             }
@@ -208,7 +208,12 @@ public actor SMTPClient {
         let sslContext = try NIOSSLContext(configuration: configuration.makeTLSConfiguration())
         let host = configuration.host
         let channel = self.channel
+        let handler = self.handler
         try await channel.eventLoop.submit {
+            // Anything the server sent after its reply to STARTTLS arrived in
+            // plaintext and may have been injected; it must not be carried
+            // over into the encrypted session.
+            try handler.verifyNoBufferedInput()
             let sslHandler = try Self.makeSSLHandler(context: sslContext, hostname: host)
             try channel.pipeline.syncOperations.addHandler(sslHandler, position: .first)
         }.get()

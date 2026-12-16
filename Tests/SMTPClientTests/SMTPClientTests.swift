@@ -356,6 +356,134 @@ struct SMTPResponseDecoderTests {
             try channel.writeInbound(ByteBuffer(string: "garbage\r\n"))
         }
     }
+
+    @Test func rejectsReplyWithTooManyLines() throws {
+        let channel = EmbeddedChannel(handler: ByteToMessageHandler(SMTPResponseDecoder()))
+        let lines = String(repeating: "250-x\r\n", count: SMTPResponseDecoder.maximumLineCount)
+        try channel.writeInbound(ByteBuffer(string: lines))
+        #expect(throws: SMTPError.self) {
+            try channel.writeInbound(ByteBuffer(string: "250-x\r\n"))
+        }
+    }
+}
+
+@Suite("Channel handler", .timeLimit(.minutes(1)))
+struct SMTPChannelHandlerTests {
+
+    private let handler = SMTPChannelHandler(commandTimeout: .seconds(60))
+    private let channel = EmbeddedChannel()
+
+    init() throws {
+        try channel.pipeline.syncOperations.addHandler(handler.makeDecoderHandler())
+        try channel.pipeline.syncOperations.addHandler(handler)
+        try channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 25)).wait()
+    }
+
+    private func receive(_ text: String) throws {
+        try channel.writeInbound(ByteBuffer(string: text))
+    }
+
+    /// Sends a command (or just waits for a reply if `text` is `nil`). The
+    /// embedded event loop only runs submitted work when told to.
+    private func send(_ text: String?) -> EventLoopFuture<SMTPResponse> {
+        let future = handler.send(text.map { ByteBuffer(string: $0) }, over: channel)
+        channel.embeddedEventLoop.run()
+        return future
+    }
+
+    private struct ReplyNotReceived: Error {}
+
+    private final class ResultBox: @unchecked Sendable {
+        var result: Result<SMTPResponse, any Error>?
+    }
+
+    /// Returns the outcome of `future` without ever blocking: an unfulfilled
+    /// future is a test failure rather than a hang.
+    private func result(of future: EventLoopFuture<SMTPResponse>) throws -> SMTPResponse {
+        let box = ResultBox()
+        future.whenComplete { box.result = $0 }
+        channel.embeddedEventLoop.run()
+        guard let result = box.result else {
+            throw ReplyNotReceived()
+        }
+        return try result.get()
+    }
+
+    private func isProtocolViolation(_ error: any Error) -> Bool {
+        if case SMTPError.protocolViolation = error {
+            return true
+        }
+        return false
+    }
+
+    @Test func matchesRepliesToCommands() throws {
+        // The greeting may arrive before anyone waits for it.
+        try receive("220 ready\r\n")
+        #expect(try result(of: send(nil)).code == 220)
+
+        let reply = send("EHLO localhost\r\n")
+        try receive("250 hello\r\n")
+        #expect(try result(of: reply) == SMTPResponse(code: 250, lines: ["hello"]))
+        #expect(channel.isActive)
+    }
+
+    @Test func unsolicitedReplyEndsConnection() throws {
+        try receive("220 ready\r\n")
+        try receive("250 injected\r\n")
+        #expect(!channel.isActive)
+        #expect(performing: {
+            try result(of: send("EHLO localhost\r\n"))
+        }, throws: isProtocolViolation)
+    }
+
+    @Test func replyInjectedAfterSTARTTLSIsNotCarriedOver() throws {
+        try receive("220 ready\r\n")
+        _ = try result(of: send(nil))
+
+        let reply = send("STARTTLS\r\n")
+        try receive("220 go ahead\r\n250-evil\r\n250 AUTH PLAIN\r\n")
+        #expect(try result(of: reply).code == 220)
+        #expect(performing: { try handler.verifyNoBufferedInput() }, throws: isProtocolViolation)
+        #expect(!channel.isActive)
+    }
+
+    @Test(arguments: ["250-evil\r\n", "250 AUTH PL"])
+    func partialReplyAfterSTARTTLSIsRejected(leftover: String) throws {
+        let reply = send("STARTTLS\r\n")
+        try receive("220 go ahead\r\n" + leftover)
+        #expect(try result(of: reply).code == 220)
+        #expect(performing: { try handler.verifyNoBufferedInput() }, throws: isProtocolViolation)
+    }
+
+    @Test func cleanSTARTTLSReplyIsAccepted() throws {
+        let reply = send("STARTTLS\r\n")
+        try receive("220 go ahead\r\n")
+        #expect(try result(of: reply).code == 220)
+        try handler.verifyNoBufferedInput()
+    }
+
+    @Test func timeoutEndsConnection() throws {
+        let reply = send("NOOP\r\n")
+        channel.embeddedEventLoop.advanceTime(by: .seconds(61))
+        #expect(throws: SMTPError.timeout) {
+            try result(of: reply)
+        }
+        #expect(!channel.isActive)
+        // A late reply must not be handed to a later command.
+        #expect(throws: SMTPError.timeout) {
+            try result(of: send("NOOP\r\n"))
+        }
+    }
+
+    @Test func overlyLongLineEndsConnection() throws {
+        let reply = send("NOOP\r\n")
+        let flood = String(repeating: "x", count: SMTPResponseDecoder.maximumLineLength + 1)
+        // The decoder's error reaches the handler through the pipeline; whether
+        // it is also rethrown by `writeInbound` is irrelevant here.
+        try? receive("250 " + flood)
+        #expect(performing: { try result(of: reply) }, throws: isProtocolViolation)
+        #expect(!channel.isActive)
+    }
 }
 
 @Suite("Capabilities")

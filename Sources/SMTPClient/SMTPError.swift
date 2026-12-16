@@ -20,10 +20,17 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
     case connectionClosed
 
     /// The server did not respond within the configured command timeout.
+    /// The connection is closed when this happens, because a late reply
+    /// could no longer be matched to its command.
     case timeout
 
     /// The server sent a line that could not be parsed as an SMTP response.
     case malformedResponse(String)
+
+    /// The server broke the rules of the SMTP conversation, e.g. by sending a
+    /// reply nobody asked for, an oversized reply, or data ahead of the TLS
+    /// handshake. The connection is closed when this happens.
+    case protocolViolation(String)
 
     /// The server replied with a status code the client did not expect at this
     /// point in the conversation (e.g. a 5xx error to a command).
@@ -62,6 +69,8 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
             return "The SMTP server did not respond in time."
         case .malformedResponse(let line):
             return "The SMTP server sent a malformed response: \(line)"
+        case .protocolViolation(let reason):
+            return "The SMTP server violated the protocol: \(reason)."
         case .unexpectedResponse(let code, let message):
             return "The SMTP server replied with an unexpected response (\(code)): \(message)"
         case .startTLSNotSupported:

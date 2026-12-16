@@ -6,9 +6,24 @@ import NIOCore
 final class SMTPResponseDecoder: ByteToMessageDecoder {
     typealias InboundOut = SMTPResponse
 
+    /// The longest reply line accepted, in bytes. RFC 5321 allows 512; this
+    /// is lenient but still bounds what a misbehaving server can make the
+    /// client buffer. Enforced via `ByteToMessageHandler(maximumBufferSize:)`.
+    static let maximumLineLength = 16 * 1024
+
+    /// The most lines accepted in a single (multi-line) reply.
+    static let maximumLineCount = 512
+
     private var accumulatedLines: [String] = []
 
+    /// Whether input has been received that is not yet part of a decoded
+    /// reply: undecoded bytes or the first lines of a multi-line reply.
+    private(set) var hasBufferedInput = false
+
     func decode(context: ChannelHandlerContext, buffer: inout ByteBuffer) throws -> DecodingState {
+        defer {
+            hasBufferedInput = buffer.readableBytes > 0 || !accumulatedLines.isEmpty
+        }
         guard let line = buffer.readCRLFTerminatedLine() else {
             return .needMoreData
         }
@@ -25,6 +40,9 @@ final class SMTPResponseDecoder: ByteToMessageDecoder {
     private func process(line: String) throws -> SMTPResponse? {
         guard line.count >= 3, let code = Int(line.prefix(3)), (100...599).contains(code) else {
             throw SMTPError.malformedResponse(line)
+        }
+        guard accumulatedLines.count < Self.maximumLineCount else {
+            throw SMTPError.protocolViolation("the server's reply has too many lines")
         }
         let rest = line.dropFirst(3)
         let isFinalLine = rest.first != "-"
