@@ -191,6 +191,9 @@ public struct SMTPConfiguration: Sendable {
 
     func makeTLSConfiguration() -> TLSConfiguration {
         var tls = TLSConfiguration.makeClientConfiguration()
+        // The library default still permits TLS 1.0 and 1.1, which are
+        // deprecated (RFC 8996).
+        tls.minimumTLSVersion = .tlsv12
         if allowUntrustedCertificates {
             tls.certificateVerification = .none
         }

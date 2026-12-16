@@ -1,6 +1,7 @@
 import Foundation
 import NIOCore
 import NIOEmbedded
+import NIOSSL
 import Testing
 @testable import SMTPClient
 
@@ -588,6 +589,16 @@ struct SMTPConfigurationTests {
         #expect(throws: SMTPError.self) {
             try SMTPConfiguration(host: "h", clientHostname: hostname).validate()
         }
+    }
+
+    @Test func requiresModernTLSAndCertificateVerification() {
+        let tls = SMTPConfiguration(host: "h").makeTLSConfiguration()
+        #expect(tls.minimumTLSVersion == .tlsv12)
+        #expect(tls.certificateVerification == .fullVerification)
+
+        let untrusted = SMTPConfiguration(host: "h", allowUntrustedCertificates: true).makeTLSConfiguration()
+        #expect(untrusted.minimumTLSVersion == .tlsv12)
+        #expect(untrusted.certificateVerification == CertificateVerification.none)
     }
 
     @Test func refusesAuthenticationWithoutEncryptionByDefault() throws {
