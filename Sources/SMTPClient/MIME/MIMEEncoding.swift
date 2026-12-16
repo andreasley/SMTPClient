@@ -162,11 +162,43 @@ enum MIMEEncoding {
 
     /// Doubles any dot at the start of a line so the message body cannot
     /// terminate the DATA command early.
+    ///
+    /// Bare CR and bare LF are converted to CRLF on the way. The renderer
+    /// never produces them, but some servers accept them as line endings, so
+    /// a stray one followed by a dot could otherwise end the message and
+    /// have the rest interpreted as SMTP commands ("SMTP smuggling").
     static func dotStuffed(_ message: String) -> String {
-        var result = message.replacingOccurrences(of: "\r\n.", with: "\r\n..")
-        if result.hasPrefix(".") {
-            result = "." + result
+        let cr = UInt8(ascii: "\r")
+        let lf = UInt8(ascii: "\n")
+        let dot = UInt8(ascii: ".")
+        var output: [UInt8] = []
+        output.reserveCapacity(message.utf8.count + 64)
+        var isAtLineStart = true
+        var previousWasCR = false
+        for byte in message.utf8 {
+            switch byte {
+            case cr:
+                output.append(cr)
+                output.append(lf)
+                isAtLineStart = true
+                previousWasCR = true
+            case lf:
+                // The LF of a CRLF pair was already written with its CR.
+                if !previousWasCR {
+                    output.append(cr)
+                    output.append(lf)
+                }
+                isAtLineStart = true
+                previousWasCR = false
+            default:
+                if isAtLineStart && byte == dot {
+                    output.append(dot)
+                }
+                output.append(byte)
+                isAtLineStart = false
+                previousWasCR = false
+            }
         }
-        return result
+        return String(decoding: output, as: UTF8.self)
     }
 }

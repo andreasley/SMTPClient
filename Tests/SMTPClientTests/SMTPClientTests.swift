@@ -129,6 +129,18 @@ struct MIMEEncodingTests {
     @Test func dotStuffing() {
         #expect(MIMEEncoding.dotStuffed(".hi\r\n.line\r\nok\r\n") == "..hi\r\n..line\r\nok\r\n")
         #expect(MIMEEncoding.dotStuffed("no dots here\r\n") == "no dots here\r\n")
+        #expect(MIMEEncoding.dotStuffed("a\r\n\r\n.b\r\n") == "a\r\n\r\n..b\r\n")
+        #expect(MIMEEncoding.dotStuffed("") == "")
+    }
+
+    @Test func dotStuffingNeutralizesBareLineBreaks() {
+        // Compared as bytes: "\r\n" is a single Character in a String.
+        func stuffed(_ message: String) -> [UInt8] {
+            Array(MIMEEncoding.dotStuffed(message).utf8)
+        }
+        #expect(stuffed("a\n.\nMAIL FROM:<x@y.z>\r\n") == Array("a\r\n..\r\nMAIL FROM:<x@y.z>\r\n".utf8))
+        #expect(stuffed("a\r.\rb") == Array("a\r\n..\r\nb".utf8))
+        #expect(stuffed("a\n\r\n.\r\n") == Array("a\r\n\r\n..\r\n".utf8))
     }
 }
 
