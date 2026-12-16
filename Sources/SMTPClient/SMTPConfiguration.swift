@@ -78,7 +78,9 @@ public struct SMTPConfiguration: Sendable {
     public var encryption: Encryption
     public var credentials: Credentials?
 
-    /// The hostname announced to the server in the EHLO command.
+    /// The hostname announced to the server in the EHLO command. Must be a
+    /// hostname or an address literal such as `[192.0.2.1]`; connecting
+    /// throws ``SMTPError/invalidConfiguration(_:)`` otherwise.
     public var clientHostname: String
 
     /// Maximum time to wait for the TCP connection to be established.
@@ -134,6 +136,39 @@ public struct SMTPConfiguration: Sendable {
         self.commandTimeout = commandTimeout
         self.allowUntrustedCertificates = allowUntrustedCertificates
         self.allowPlaintextAuthentication = allowPlaintextAuthentication
+    }
+
+    /// Checks the values that end up in SMTP commands.
+    ///
+    /// - Throws: ``SMTPError/invalidConfiguration(_:)`` if ``clientHostname``
+    ///   is not a hostname or address literal. It is sent verbatim in the
+    ///   EHLO command, so e.g. a line break in it would inject commands.
+    func validate() throws {
+        func isAlphanumeric(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar {
+            case "a"..."z", "A"..."Z", "0"..."9":
+                return true
+            default:
+                return false
+            }
+        }
+        let scalars = clientHostname.unicodeScalars
+        let isValid: Bool
+        if scalars.first == "[" {
+            // Address literal, e.g. [192.0.2.1] or [IPv6:2001:db8::1].
+            isValid = scalars.count > 2 && scalars.last == "]"
+                && scalars.dropFirst().dropLast().allSatisfy {
+                    isAlphanumeric($0) || $0 == "." || $0 == ":" || $0 == "-"
+                }
+        } else {
+            isValid = !scalars.isEmpty && scalars.count <= 255
+                && scalars.allSatisfy { isAlphanumeric($0) || $0 == "." || $0 == "-" || $0 == "_" }
+        }
+        guard isValid else {
+            throw SMTPError.invalidConfiguration(
+                "the client hostname must be a hostname or an address literal such as [192.0.2.1]"
+            )
+        }
     }
 
     /// Throws unless credentials may be sent over a connection in the given state.

@@ -51,6 +51,7 @@ public actor SMTPClient {
     /// Connects to the server, negotiates encryption according to the
     /// configuration, and authenticates if credentials were provided.
     public static func connect(configuration: SMTPConfiguration) async throws -> SMTPClient {
+        try configuration.validate()
         let handler = SMTPChannelHandler(commandTimeout: .init(duration: configuration.commandTimeout))
         let bootstrap = ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             .connectTimeout(.init(duration: configuration.connectionTimeout))

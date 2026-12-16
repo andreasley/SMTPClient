@@ -522,6 +522,28 @@ struct SMTPConfigurationTests {
         #expect(SMTPConfiguration(host: "h", port: 2525).port == 2525)
     }
 
+    @Test(arguments: ["localhost", "mail.example.com", "my_mac-2.local", "[192.0.2.1]", "[IPv6:2001:db8::1]"])
+    func acceptsValidClientHostname(_ hostname: String) throws {
+        try SMTPConfiguration(host: "h", clientHostname: hostname).validate()
+    }
+
+    @Test(arguments: [
+        "",
+        "localhost\r\nMAIL FROM:<mallory@example.com>",
+        "local host",
+        "localhost\n",
+        "höst.example.com",
+        "\u{212A}.example.com",
+        "[192.0.2.1",
+        "[]",
+        String(repeating: "a", count: 256),
+    ])
+    func rejectsInvalidClientHostname(_ hostname: String) {
+        #expect(throws: SMTPError.self) {
+            try SMTPConfiguration(host: "h", clientHostname: hostname).validate()
+        }
+    }
+
     @Test func refusesAuthenticationWithoutEncryptionByDefault() throws {
         let configuration = SMTPConfiguration(host: "h", encryption: .startTLSIfAvailable)
         try configuration.verifyAuthenticationAllowed(isEncrypted: true)

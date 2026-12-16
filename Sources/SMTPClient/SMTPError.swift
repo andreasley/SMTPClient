@@ -16,6 +16,10 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
     /// A name in ``Email/additionalHeaders`` is not a valid header field name.
     case invalidHeaderName(String, reason: String)
 
+    /// A value in the ``SMTPConfiguration`` cannot be used; the reason
+    /// describes the offending setting.
+    case invalidConfiguration(String)
+
     /// The connection to the server was closed unexpectedly.
     case connectionClosed
 
@@ -67,6 +71,8 @@ public enum SMTPError: Error, Sendable, Equatable, CustomStringConvertible {
             return "The attachment '\(filename)' is invalid: \(reason)."
         case .invalidHeaderName(let name, let reason):
             return "The header name '\(name)' is invalid: \(reason)."
+        case .invalidConfiguration(let reason):
+            return "The SMTP configuration is invalid: \(reason)."
         case .connectionClosed:
             return "The connection to the SMTP server was closed unexpectedly."
         case .timeout:
